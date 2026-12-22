@@ -17,6 +17,9 @@ const GEAR_SLOT_ORDER: Record<string, number> = {
   Belt: 9,
   "Weapon 1 Swap": 20,
   "Weapon 2 Swap": 21,
+  // PoE2 1.0 third weapon set (PoB `weaponSetSlotName`).
+  "Weapon 1 Set 3": 22,
+  "Weapon 2 Set 3": 23,
 };
 
 export function gearSlotRank(slot?: string): number {
@@ -41,6 +44,7 @@ export function categorize(
   // PoE2 jewel bases are named Ruby / Emerald / Sapphire / Diamond, so the
   // base text alone is not enough to identify them. Passive-tree socket slots
   // are unambiguous and work for both games.
-  if ((slot && /^jewel\b/i.test(slot)) || /\bjewel\b/i.test(baseType)) return "jewel";
+  // PoE2 1.0 weapons socket jewels too: "Weapon 1 Swap Jewel Socket 1".
+  if ((slot && /^jewel\b|\bjewel socket\b/i.test(slot)) || /\bjewel\b/i.test(baseType)) return "jewel";
   return "gear";
 }

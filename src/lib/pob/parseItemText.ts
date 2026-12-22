@@ -99,6 +99,10 @@ const META_KEYS = new Set([
   "selected alt variant three",
   "selected alt variant four",
   "selected alt variant five",
+  // PoE2 1.0 runeforging base choices (`{base:N}` lines pick one).
+  "base variant",
+  "selected base variant",
+  "base type id",
   "has alt variant two",
   "has alt variant three",
   "has alt variant four",
@@ -140,7 +144,9 @@ const META_KEYS = new Set([
 const INFLUENCE_LINE =
   /^(Shaper|Elder|Crusader|Hunter|Redeemer|Warlord|Searing Exarch|Eater of Worlds) Item$/i;
 const FLAG_LINE =
-  /^(Synthesised Item|Fractured Item|Vestigial Item|Foulborn Item|Mirrored|Split|Unidentified|Veiled Prefix|Veiled Suffix|Double Corrupted|Foil Unique(?: \([^)]*\))?)$/i;
+  /^(Synthesised Item|Fractured Item|Vestigial Item|Foulborn Item|Mirrored|Split|Unidentified|Veiled Prefix|Veiled Suffix|Desecrated Prefix|Desecrated Suffix|Sanctified|Double Corrupted|Twice Corrupted|Foil Unique(?: \([^)]*\))?)$/i;
+/** PoE1 writes `Double Corrupted`, PoE2 `Twice Corrupted`. */
+const DOUBLE_CORRUPTED = /^(?:double|twice) corrupted$/i;
 /** Slot label / hint on a game-clipboard Viscera. Not a modifier. */
 const VISCERA_LABEL = /^(Head|Torso|Upper Limb|Lower Limb)$/;
 const WICKERMAN_HINT = /^Take this to the Wickerman\b/i;
@@ -176,6 +182,7 @@ function asMeta(line: string): MetaLine | null {
  */
 function detectModType(annotations: string[], isImplicit: boolean): ModType {
   if (annotations.includes("crucible")) return "crucible";
+  if (annotations.includes("rune")) return "rune";
   if (annotations.includes("crafted")) return "crafted";
   if (annotations.includes("fractured")) return "fractured";
   if (annotations.includes("scourge")) return "scourge";
@@ -191,23 +198,26 @@ function idList(raw: string): number[] {
     .filter((n) => Number.isFinite(n));
 }
 
-/** `{variant:}` / `{group:}` / `{version:}` on one PoB line. Absent means "no tag". */
+/** `{variant:}` / `{group:}` / `{version:}` / `{base:}` on one PoB line. Absent means "no tag". */
 interface LineVariant {
   variants: number[] | null;
   groups: number[] | null;
   versions: number[] | null;
+  bases: number[] | null;
 }
 
 function lineVariant(annotations: string[]): LineVariant {
   let variants: number[] | null = null;
   let groups: number[] | null = null;
   let versions: number[] | null = null;
+  let bases: number[] | null = null;
   for (const a of annotations) {
     if (a.startsWith("variant:")) variants = idList(a.slice("variant:".length));
     else if (a.startsWith("group:")) groups = idList(a.slice("group:".length));
     else if (a.startsWith("version:")) versions = idList(a.slice("version:".length));
+    else if (a.startsWith("base:")) bases = idList(a.slice("base:".length));
   }
-  return { variants, groups, versions };
+  return { variants, groups, versions, bases };
 }
 
 /**
@@ -222,6 +232,8 @@ interface VariantSelection {
   selectedVariant?: number;
   altVariants: number[];
   selectedVersion?: number;
+  /** PoE2 runeforging base choice; PoB defaults it to 1 once `Base Variant:` lines exist. */
+  selectedBase?: number;
   groups: Map<number, number>;
 }
 
@@ -238,6 +250,7 @@ function readVariantSelection(body: string[]): VariantSelection {
   const altVariants: number[] = [];
   let selectedVariant: number | undefined;
   let selectedVersion: number | undefined;
+  let selectedBase: number | undefined;
   let usesGroups = false;
   for (const line of body) {
     const annotations = extractAnnotations(line);
@@ -257,16 +270,24 @@ function readVariantSelection(body: string[]): VariantSelection {
       usesGroups = true;
       const match = meta.value.match(/^(\d+)\s*=\s*(\d+)$/);
       if (match) groups.set(Number(match[1]), Number(match[2]));
+    } else if (meta.key === "base variant") {
+      selectedBase ??= 1;
+    } else if (meta.key === "selected base variant") {
+      const n = Number.parseInt(meta.value, 10);
+      if (Number.isFinite(n)) selectedBase = n;
     } else if (ALT_VARIANT_KEYS.includes(meta.key)) {
       const n = Number.parseInt(meta.value, 10);
       if (Number.isFinite(n)) altVariants.push(n);
     }
   }
-  return { usesGroups, selectedVariant, altVariants, selectedVersion, groups };
+  return { usesGroups, selectedVariant, altVariants, selectedVersion, selectedBase, groups };
 }
 
 /** PoB `CheckModLineVariant`: drop lines that belong to another variant. */
 function keepVariantLine(spec: LineVariant, sel: VariantSelection): boolean {
+  if (spec.bases && sel.selectedBase !== undefined && !spec.bases.includes(sel.selectedBase)) {
+    return false;
+  }
   if (sel.usesGroups) {
     if (
       spec.versions &&
@@ -495,7 +516,7 @@ export function parseItemText(raw: string, slot?: string): ParsedItem | null {
       continue;
     }
     if (FLAG_LINE.test(cleanedMeta)) {
-      if (/^double corrupted$/i.test(cleanedMeta)) corrupted = true;
+      if (DOUBLE_CORRUPTED.test(cleanedMeta)) corrupted = true;
       continue;
     }
     if (CLASS_REQUIREMENT_LINE.test(cleanedMeta)) continue;
@@ -507,7 +528,10 @@ export function parseItemText(raw: string, slot?: string): ParsedItem | null {
     // Escape). Only the pre-Implicits lines are alternate base names.
     const metaSpec = lineVariant(extractAnnotations(body[cursor]));
     const metaTagged =
-      metaSpec.variants !== null || metaSpec.groups !== null || metaSpec.versions !== null;
+      metaSpec.variants !== null ||
+      metaSpec.groups !== null ||
+      metaSpec.versions !== null ||
+      metaSpec.bases !== null;
     if (!passedImplicits && metaTagged && !/\d/.test(cleanedMeta)) {
       if (keepVariantLine(metaSpec, selection)) {
         const nextBase = cleanedMeta.replace(/^(superior|synthesised|vestigial)\s+/i, "");
@@ -536,7 +560,7 @@ export function parseItemText(raw: string, slot?: string): ParsedItem | null {
       if (keepVariantLine(lineVariant(annotations), selection)) corrupted = true;
       continue;
     }
-    if (/^double corrupted$/i.test(cleaned)) {
+    if (DOUBLE_CORRUPTED.test(cleaned)) {
       corrupted = true;
       continue;
     }

@@ -28,6 +28,7 @@ export function computeWeaponDps(item: ParsedItem, base: WeaponBase): WeaponDps 
   let incPhys = item.quality ?? 0; // quality adds as % increased physical
   let incAttackSpeed = 0;
   let incCrit = 0;
+  let flatCrit = 0;
   let addedPhysMin = 0;
   let addedPhysMax = 0;
   let eleAvg = 0;
@@ -44,6 +45,9 @@ export function computeWeaponDps(item: ParsedItem, base: WeaponBase): WeaponDps 
       incAttackSpeed += mod.values[0] ?? 0;
     } else if (/increased critical/.test(t) && !isGlobal) {
       incCrit += mod.values[0] ?? 0;
+    } else if (/^\+?#% to critical hit chance$/.test(mod.template.toLowerCase())) {
+      // PoE2 local base crit: added before the increase, as PoB does.
+      flatCrit += mod.values[0] ?? 0;
     } else if (/adds # to # physical damage/.test(mod.template.toLowerCase()) && !isGlobal) {
       const [lo, hi] = addedRange(mod);
       addedPhysMin += lo;
@@ -64,7 +68,7 @@ export function computeWeaponDps(item: ParsedItem, base: WeaponBase): WeaponDps 
   const pdps = avg(physMin, physMax) * aps;
   const edps = eleAvg * aps;
   const cdps = chaosAvg * aps;
-  const crit = base.crit * (1 + incCrit / 100);
+  const crit = (base.crit + flatCrit) * (1 + incCrit / 100);
 
   const round = (n: number) => Math.round(n * 10) / 10;
   return {

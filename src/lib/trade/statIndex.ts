@@ -55,7 +55,24 @@ const TYPE_FAMILY: Partial<Record<ModType, string[]>> = {
   fractured: ["explicit"],
   implicit: ["implicit"],
   enchant: ["enchant"],
+  // PoE2 socketed runes / soul cores: the trade category id is `rune`, its
+  // entries are typed `augment`.
+  rune: ["augment"],
 };
+
+/**
+ * Local stats whose trade text has no "(Local)" label. PoE2 writes weapon crit
+ * and global crit identically ("#% increased Critical Hit Chance").
+ */
+const UNLABELED_LOCAL_STATS = new Set(["stat_2375316951"]);
+
+/** Local (item-property) stat, as opposed to its global twin with the same wording. */
+function isLocalStat(entry: StatEntry): boolean {
+  return (
+    /\(local\)$/i.test(entry.text) ||
+    UNLABELED_LOCAL_STATS.has(entry.id.slice(entry.id.indexOf(".") + 1))
+  );
+}
 
 /**
  * Mod types that must not fall back to a same-text `explicit` stat.
@@ -66,7 +83,7 @@ const TYPE_FAMILY: Partial<Record<ModType, string[]>> = {
  * mod the item does not have, which finds nothing. Reporting the line as
  * unsearchable is the honest result; the UI already renders it as "no stat".
  */
-const NO_EXPLICIT_FALLBACK = new Set<ModType>(["crucible"]);
+const NO_EXPLICIT_FALLBACK = new Set<ModType>(["crucible", "rune"]);
 
 /**
  * Trailing qualifiers that name the item class a stat applies to rather than
@@ -77,7 +94,8 @@ const NO_EXPLICIT_FALLBACK = new Set<ModType>(["crucible"]);
  * Deliberately not "(Maps)", "(Legacy)" or "(Tier N)": those separate genuinely
  * different stats, and stripping them would merge stats that must stay apart.
  */
-const ITEM_CLASS_QUALIFIERS = ["(local)", "(shields)", "(staves)"];
+// PoE2 also qualifies charm/flask duration and charm slots; none has a bare twin.
+const ITEM_CLASS_QUALIFIERS = ["(local)", "(shields)", "(staves)", "(charm)", "(flask)", "(global)"];
 
 const indexCache: Partial<Record<GameId, StatIndex>> = {};
 
@@ -163,20 +181,30 @@ export function matchMod(
   index: StatIndex,
   mod: ParsedMod,
   preferTypes?: string[],
+  /**
+   * True on armour pieces and weapons. "+# to Armour" there is the local stat
+   * the trade site indexes the item by; on jewellery the same words are global.
+   * Picking the wrong twin returns no listings.
+   */
+  preferLocal = false,
 ): StatMatch | null {
   const key = normalizeStatText(mod.template);
   const candidates =
     index.byText.get(key) ?? index.bySingular.get(singularKey(key));
   if (!candidates || candidates.length === 0) return null;
 
+  const pick = (type: string): IndexedStat | undefined => {
+    const ofType = candidates.filter((c) => c.entry.type === type);
+    return ofType.find((c) => isLocalStat(c.entry) === preferLocal) ?? ofType[0];
+  };
   const family = [...(preferTypes ?? []), ...(TYPE_FAMILY[mod.type] ?? [])];
   let hit: IndexedStat | undefined;
   for (const type of family) {
-    hit = candidates.find((c) => c.entry.type === type);
+    hit = pick(type);
     if (hit) break;
   }
   if (!hit && NO_EXPLICIT_FALLBACK.has(mod.type)) return null;
-  if (!hit) hit = candidates.find((c) => c.entry.type === "explicit") ?? candidates[0];
+  if (!hit) hit = pick("explicit") ?? candidates[0];
 
   return { entry: hit.entry, negated: /\breduced\b/i.test(mod.text), option: hit.option };
 }

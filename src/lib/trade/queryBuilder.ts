@@ -266,6 +266,8 @@ function tradeBaseType(baseType: string): string {
 function tradeCategory(game: GameId, item: ParsedItem): string | null {
   const slot = item.slot ?? "";
   const base = item.baseType;
+  // Before the slot tests: PoE2 weapons socket jewels ("Weapon 1 Jewel Socket 1").
+  if (item.category === "jewel") return "jewel";
   if (/helmet/i.test(slot)) return "armour.helmet";
   if (/body armour/i.test(slot)) return "armour.chest";
   if (/gloves/i.test(slot)) return "armour.gloves";
@@ -278,7 +280,6 @@ function tradeCategory(game: GameId, item: ParsedItem): string | null {
   const weaponCategory = getWeaponTradeCategory(game, base);
   if (weaponCategory) return weaponCategory;
   if (/weapon/i.test(slot)) return "weapon";
-  if (item.category === "jewel") return "jewel";
   if (item.category === "flask") return "flask";
   if (item.category === "charm") return "flask.charm";
   return null;
@@ -286,6 +287,22 @@ function tradeCategory(game: GameId, item: ParsedItem): string | null {
 
 function defaultSockets(): SocketOptions {
   return emptySocketOptions();
+}
+
+/**
+ * Armour pieces and weapons roll local stats ("+# to Armour (Local)"); the
+ * same wording on jewellery, quivers and jewels is the global stat.
+ */
+function hasLocalStats(game: GameId, item: ParsedItem): boolean {
+  if (item.category !== "gear") return false;
+  const slot = item.slot ?? "";
+  return (
+    !!item.defences ||
+    /helmet|body armour|gloves|boots/i.test(slot) ||
+    (/^weapon/i.test(slot) && !/quiver/i.test(item.baseType)) ||
+    /shield|buckler|focus/i.test(item.baseType) ||
+    getWeaponTradeCategory(game, item.baseType) !== null
+  );
 }
 
 /** Raw local rolls already represented by final defence/DPS property filters. */
@@ -309,7 +326,8 @@ function coveredByEquipment(item: ParsedItem, filter: EditableFilter, equipment:
   if (enabled.has("pdps") && /(?:adds .* physical damage|increased physical damage)/.test(t)) return true;
   if (enabled.has("edps") && /adds .* (?:fire|cold|lightning) damage/.test(t)) return true;
   if (enabled.has("aps") && /attack speed/.test(t)) return true;
-  if (enabled.has("crit") && /critical strike chance/.test(t) && !/global/.test(t)) return true;
+  // PoE1 "Critical Strike Chance", PoE2 "Critical Hit Chance".
+  if (enabled.has("crit") && /critical (?:strike|hit) chance/.test(t) && !/global/.test(t)) return true;
   return false;
 }
 
@@ -362,6 +380,7 @@ async function autoFilters(
    */
   const preferTypes =
     /\bcluster jewel\b/i.test(item.baseType) ? ["enchant"] : undefined;
+  const preferLocal = hasLocalStats(game, item);
 
   const filters: EditableFilter[] = [];
   let unmatched = 0;
@@ -387,6 +406,7 @@ async function autoFilters(
       index,
       mod,
       mod.type === "crafted" || mod.type === "implicit" ? preferTypes : undefined,
+      preferLocal,
     );
     if (!hit) {
       // Multi-line stats split into two PoB lines (e.g. "…your tree" +
@@ -400,9 +420,9 @@ async function autoFilters(
       continue;
     }
     prevTemplate = mod.template;
-    const fracturedEntry = index.byText
-      .get(normalizeStatText(mod.template))
-      ?.find((c) => c.entry.type === "fractured")?.entry;
+    const fracturedHit = matchMod(index, mod, ["fractured"], preferLocal);
+    const fracturedEntry =
+      fracturedHit?.entry.type === "fractured" ? fracturedHit.entry : undefined;
     // Exact-match families (timeless jewel seeds) and discrete unique-jewel
     // variants lock min = max = roll.
     const familyExact = families.get(hit.entry.id)?.exact ?? false;
@@ -437,7 +457,8 @@ async function autoFilters(
               : bandedMin(roll, factor),
       max: isOption || signedHigher ? null : exact ? (roll ?? null) : negatedMax,
       // Optional by default; each line is switchable to Must / Exclude / Off.
-      group: "count",
+      // Runes are socketed by the buyer, so they never narrow the search.
+      group: mod.type === "rune" ? "off" : "count",
       // Default off: search the mod normally (matches fractured or not). The
       // Frac toggle stays available for users who specifically want fractured.
       fractured: false,

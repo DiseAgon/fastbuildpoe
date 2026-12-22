@@ -35,6 +35,9 @@ PoB base-data repos (dev branch) — `scripts/snapshot.mjs`:
 - PoE2: `PathOfBuildingCommunity/PathOfBuilding-PoE2`
 - Path: `src/Data/Bases/{axe,bow,claw,crossbow,dagger,flail,mace,spear,staff,sword,...}.lua`
 - Format parsed: `itemBases["Name"] = { ... weapon = { PhysicalMin, PhysicalMax, CritChanceBase, AttackRateBase } ... }`
+- PoE2 1.0+ keys `itemBases` by metadata path and carries the display name in `name = "..."`;
+  the snapshot keys by that name. Runeforged bases that share a name but differ in stats get
+  no DPS record (class/category only), so their trade link has no DPS filter.
 
 ## Trade query filter group names (verify if a search filter doesn't apply)
 

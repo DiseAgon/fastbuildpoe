@@ -26,6 +26,7 @@ export const MOD_TYPE_LABEL: Record<ModType, string> = {
   enchant: "enchant",
   scourge: "scourge",
   crucible: "crucible",
+  rune: "augment",
   unknown: "mod",
 };
 
@@ -37,5 +38,6 @@ export const MOD_TYPE_CLASS: Record<ModType, string> = {
   enchant: "text-accent",
   scourge: "text-danger",
   crucible: "text-accent-2",
+  rune: "text-accent",
   unknown: "text-muted",
 };

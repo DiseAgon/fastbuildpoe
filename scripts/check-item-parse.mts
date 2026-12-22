@@ -174,4 +174,49 @@ Double Corrupted
 assert.equal(doubled.corrupted, true);
 assert.equal(doubled.mods.length, 1);
 
+// PoB-PoE2 1.0 (Item.lua BuildRaw): rune lines lead the implicit block,
+// runeforging base choices are `{base:N}` lines, flags are PoE2 wording.
+const poe2 = modsOf(`Rarity: UNIQUE
+Morior Invictus
+Grand Regalia
+Armour: 300
+Item Level: 82
+Base Variant: Regular Base
+Base Variant: Runemastered
+Selected Base Variant: 2
+{base:1}Grand Regalia
+{base:2}Runemastered Grand Regalia
+Quality: 20
+Sockets: S S
+Rune: Greater Iron Rune
+Rune: None
+Implicits: 3
+{rune}+12% to Fire Resistance
+{base:1}+20 to Strength
+{base:2}+30 to Spirit
++100 to Armour
+Desecrated Prefix
+Sanctified
+Twice Corrupted
+`, "Body Armour");
+assert.equal(poe2.baseType, "Runemastered Grand Regalia");
+assert.equal(poe2.corrupted, true);
+assert.deepEqual(
+  poe2.mods.map((m) => [m.type, m.text]),
+  [
+    ["rune", "+12% to Fire Resistance"],
+    ["implicit", "+30 to Spirit"],
+    ["explicit", "+100 to Armour"],
+  ],
+);
+
+// PoE2 1.0 weapons socket jewels.
+const weaponJewel = modsOf(`Rarity: RARE
+X
+Ruby
+Implicits: 0
++10% to Fire Resistance
+`, "Weapon 1 Swap Jewel Socket 1");
+assert.equal(weaponJewel.category, "jewel");
+
 console.log("check-item-parse: ok");

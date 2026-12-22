@@ -12,6 +12,8 @@ export type ModType =
   | "enchant"
   | "scourge"
   | "crucible"
+  /** PoE2 socketed rune / soul core line (`{rune}`). */
+  | "rune"
   | "unknown";
 
 /**

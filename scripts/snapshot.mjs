@@ -76,6 +76,7 @@ async function snapshotWeapons(game) {
   const repo = POB_REPO[game];
   const bases = {};
   const classes = {};
+  const ambiguous = new Set();
   for (const file of WEAPON_FILES) {
     let text;
     try {
@@ -91,7 +92,8 @@ async function snapshotWeapons(game) {
     for (const chunk of text.split('itemBases["').slice(1)) {
       const nameEnd = chunk.indexOf('"]');
       if (nameEnd === -1) continue;
-      const name = chunk.slice(0, nameEnd);
+      // PoE2 1.0 keys bases by metadata path and carries the display name in `name`.
+      const name = chunk.match(/^\tname = "([^"]+)"/m)?.[1] ?? chunk.slice(0, nameEnd);
       const itemClass = chunk.match(/\btype\s*=\s*"([^"]+)"/)?.[1];
       const itemSubClass = chunk.match(/\bsubType\s*=\s*"([^"]+)"/)?.[1];
       const wm = chunk.match(/weapon\s*=\s*\{([^}]*)\}/);
@@ -110,6 +112,15 @@ async function snapshotWeapons(game) {
       const aps = luaNum(wm[1], "AttackRateBase");
       const crit = luaNum(wm[1], "CritChanceBase");
       if (physMin === null || physMax === null || aps === null) continue;
+      // Runeforged bases share one name across different stat lines. Any pick
+      // would band DPS off the wrong base, so ambiguous names get no DPS record.
+      if (ambiguous.has(name)) continue;
+      const prev = bases[name];
+      if (prev && (prev.physMin !== physMin || prev.physMax !== physMax || prev.aps !== aps)) {
+        ambiguous.add(name);
+        delete bases[name];
+        continue;
+      }
       bases[name] = {
         physMin,
         physMax,
